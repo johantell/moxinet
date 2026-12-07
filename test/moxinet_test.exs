@@ -80,13 +80,6 @@ defmodule MoxinetTest do
   end
 
   describe "expect/5 verification on exit" do
-    # These tests run `Moxinet.expect/5` in a stand-in "test process" registered with
-    # ExUnit's on_exit handler. That lets us run its on_exit callbacks the way ExUnit does,
-    # after the process has exited, and look at the result instead of failing this test.
-    #
-    # `ExUnit.OnExitHandler` is a private ExUnit API, so these tests may need updating
-    # when Elixir changes.
-
     test "fails when an expectation was never used" do
       pid = run_fake_test(fn -> expect_fake_mock("/never-used") end)
 
@@ -142,8 +135,6 @@ defmodule MoxinetTest do
     end
   end
 
-  # Runs `fun` in a fresh process registered with ExUnit's on_exit handler, as ExUnit does
-  # for a test process, and waits for that process to exit before returning its pid.
   defp run_fake_test(fun) do
     parent = self()
 
@@ -163,8 +154,6 @@ defmodule MoxinetTest do
     assert_receive {:fake_test_done, ^pid}
     assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
 
-    # Make sure the storage has handled the owner's :DOWN message before on_exit runs,
-    # as it would have in a real test run.
     _state = :sys.get_state(Moxinet.SignatureStorage)
 
     pid
