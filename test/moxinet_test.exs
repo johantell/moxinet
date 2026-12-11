@@ -61,10 +61,21 @@ defmodule MoxinetTest do
 
         :ok = Moxinet.allow(parent, self())
 
-        send(parent, NimbleOwnership.fetch_owner(Moxinet.SignatureStorage, callers, :mocks))
+        {:ok, owner} = NimbleOwnership.fetch_owner(Moxinet.SignatureStorage, callers, :mocks)
+
+        send(
+          parent,
+          {owner,
+           Moxinet.SignatureStorage.find_signature(
+             Moxinet.FakeRouter.FakeMock,
+             owner,
+             :get,
+             "/fakemock/allowed"
+           )}
+        )
       end)
 
-      assert_receive {:ok, ^parent}
+      assert_receive {^parent, {:ok, _callback}}
     end
 
     test "returns error when pid_with_access has no ownership" do

@@ -90,9 +90,16 @@ defmodule Moxinet do
   end
 
   defp setup_exunit_callback(test_pid, storage) do
-    ExUnit.Callbacks.on_exit({Moxinet, self()}, fn ->
-      verify_usage!(test_pid, storage)
-    end)
+    :ok =
+      ExUnit.Callbacks.on_exit({Moxinet, test_pid}, fn ->
+        try do
+          verify_usage!(test_pid, storage)
+        after
+          NimbleOwnership.cleanup_owner(storage, test_pid)
+        end
+      end)
+
+    NimbleOwnership.set_owner_to_manual_cleanup(storage, test_pid)
   end
 
   @doc """

@@ -87,13 +87,10 @@ defmodule Moxinet.SignatureStorage do
   @spec verify_usage!(pid(), pid() | module()) :: :ok | no_return()
   def verify_usage!(test_pid, server) do
     server
-    |> NimbleOwnership.get_owned(test_pid)
-    |> get_state_for_pid(test_pid)
+    |> NimbleOwnership.get_owned(test_pid, %{})
+    |> Map.get(:mocks)
     |> verify_state!(test_pid)
   end
-
-  defp get_state_for_pid(nil, _test_pid), do: nil
-  defp get_state_for_pid(owned, test_pid) when is_map(owned), do: Map.get(owned, test_pid)
 
   defp verify_state!(nil, _test_pid), do: :ok
 
