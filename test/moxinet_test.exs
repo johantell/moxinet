@@ -146,7 +146,7 @@ defmodule MoxinetTest do
     end
   end
 
-  defp run_fake_test(fun) do
+  defp run_fake_test(func) do
     parent = self()
 
     {pid, ref} =
@@ -155,7 +155,7 @@ defmodule MoxinetTest do
           :run -> :ok
         end
 
-        fun.()
+        func.()
         send(parent, {:fake_test_done, self()})
       end)
 
