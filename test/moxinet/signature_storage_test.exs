@@ -2,6 +2,7 @@ defmodule Moxinet.SignatureStorageTest do
   use ExUnit.Case, async: true
 
   alias Moxinet.SignatureStorage
+  alias Moxinet.SignatureStorage.Signature
 
   describe "store/5" do
     test "stores a signature in the storage" do
@@ -151,6 +152,66 @@ defmodule Moxinet.SignatureStorageTest do
 
       assert {:error, :exceeds_usage_limit} =
                SignatureStorage.find_signature(__MODULE__, test_pid, method, path)
+    end
+  end
+
+  describe "verify_usage!/2" do
+    test "returns :ok when the process has no expectations" do
+      assert :ok = SignatureStorage.verify_usage!(self(), SignatureStorage)
+    end
+
+    test "returns :ok when every expectation has been used" do
+      test_pid = self()
+
+      :ok = SignatureStorage.store(__MODULE__, :get, "/used", fn _ -> :ok end, pid: test_pid)
+      {:ok, _callback} = SignatureStorage.find_signature(__MODULE__, test_pid, :get, "/used")
+
+      assert :ok = SignatureStorage.verify_usage!(test_pid, SignatureStorage)
+    end
+
+    test "raises when an expectation has not been used" do
+      test_pid = self()
+
+      :ok = SignatureStorage.store(__MODULE__, :get, "/unused", fn _ -> :ok end, pid: test_pid)
+
+      error =
+        assert_raise Moxinet.UnusedExpectationsError, fn ->
+          SignatureStorage.verify_usage!(test_pid, SignatureStorage)
+        end
+
+      assert error.test_pid == test_pid
+      assert [{%Signature{method: "GET", path: "/unused"}, _mock}] = error.signatures
+    end
+
+    test "raises when an expectation has been used fewer times than allowed by `times`" do
+      test_pid = self()
+
+      :ok =
+        SignatureStorage.store(__MODULE__, :get, "/twice", fn _ -> :ok end,
+          pid: test_pid,
+          times: 2
+        )
+
+      {:ok, _callback} = SignatureStorage.find_signature(__MODULE__, test_pid, :get, "/twice")
+
+      assert_raise Moxinet.UnusedExpectationsError, fn ->
+        SignatureStorage.verify_usage!(test_pid, SignatureStorage)
+      end
+    end
+
+    test "only reports the expectations that have not been used" do
+      test_pid = self()
+
+      :ok = SignatureStorage.store(__MODULE__, :get, "/used", fn _ -> :ok end, pid: test_pid)
+      :ok = SignatureStorage.store(__MODULE__, :post, "/unused", fn _ -> :ok end, pid: test_pid)
+      {:ok, _callback} = SignatureStorage.find_signature(__MODULE__, test_pid, :get, "/used")
+
+      error =
+        assert_raise Moxinet.UnusedExpectationsError, fn ->
+          SignatureStorage.verify_usage!(test_pid, SignatureStorage)
+        end
+
+      assert [{%Signature{method: "POST", path: "/unused"}, _mock}] = error.signatures
     end
   end
 end

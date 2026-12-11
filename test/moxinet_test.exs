@@ -61,10 +61,21 @@ defmodule MoxinetTest do
 
         :ok = Moxinet.allow(parent, self())
 
-        send(parent, NimbleOwnership.fetch_owner(Moxinet.SignatureStorage, callers, :mocks))
+        {:ok, owner} = NimbleOwnership.fetch_owner(Moxinet.SignatureStorage, callers, :mocks)
+
+        send(
+          parent,
+          {owner,
+           Moxinet.SignatureStorage.find_signature(
+             Moxinet.FakeRouter.FakeMock,
+             owner,
+             :get,
+             "/fakemock/allowed"
+           )}
+        )
       end)
 
-      assert_receive {:ok, ^parent}
+      assert_receive {^parent, {:ok, _callback}}
     end
 
     test "returns error when pid_with_access has no ownership" do
@@ -77,5 +88,102 @@ defmodule MoxinetTest do
 
       assert {:error, _reason} = Task.await(task)
     end
+  end
+
+  describe "expect/5 verification on exit" do
+    test "fails when an expectation was never used" do
+      pid = run_fake_test(fn -> expect_fake_mock("/never-used") end)
+
+      assert {:error, %Moxinet.UnusedExpectationsError{} = error, _stacktrace} =
+               ExUnit.OnExitHandler.run(pid, 5_000)
+
+      assert error.test_pid == pid
+      assert [{%{path: "/never-used"}, _mocks}] = error.signatures
+    end
+
+    test "passes when every expectation was used" do
+      pid =
+        run_fake_test(fn ->
+          expect_fake_mock("/used")
+          use_fake_mock("/used")
+        end)
+
+      assert :ok = ExUnit.OnExitHandler.run(pid, 5_000)
+    end
+
+    test "only reports the expectations that were not used" do
+      pid =
+        run_fake_test(fn ->
+          expect_fake_mock("/used")
+          expect_fake_mock("/not-used")
+          use_fake_mock("/used")
+        end)
+
+      assert {:error, %Moxinet.UnusedExpectationsError{} = error, _stacktrace} =
+               ExUnit.OnExitHandler.run(pid, 5_000)
+
+      assert [{%{path: "/not-used"}, _mocks}] = error.signatures
+    end
+
+    test "removes the stored expectations once verification has run" do
+      pid = run_fake_test(fn -> expect_fake_mock("/cleanup") end)
+
+      _result = ExUnit.OnExitHandler.run(pid, 5_000)
+
+      assert nil == NimbleOwnership.get_owned(Moxinet.SignatureStorage, pid)
+    end
+
+    test "removes the stored expectations even when verification succeeds" do
+      pid =
+        run_fake_test(fn ->
+          expect_fake_mock("/cleanup-used")
+          use_fake_mock("/cleanup-used")
+        end)
+
+      assert :ok = ExUnit.OnExitHandler.run(pid, 5_000)
+
+      assert nil == NimbleOwnership.get_owned(Moxinet.SignatureStorage, pid)
+    end
+  end
+
+  defp run_fake_test(func) do
+    parent = self()
+
+    {pid, ref} =
+      spawn_monitor(fn ->
+        receive do
+          :run -> :ok
+        end
+
+        func.()
+        send(parent, {:fake_test_done, self()})
+      end)
+
+    :ok = ExUnit.OnExitHandler.register(pid)
+    send(pid, :run)
+
+    assert_receive {:fake_test_done, ^pid}
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+
+    _state = :sys.get_state(Moxinet.SignatureStorage)
+
+    pid
+  end
+
+  defp expect_fake_mock(path) do
+    :ok =
+      Moxinet.FakeRouter.FakeMock.expect(:get, path, fn _body ->
+        %Moxinet.Response{status: 200}
+      end)
+  end
+
+  defp use_fake_mock(path) do
+    {:ok, _callback} =
+      Moxinet.SignatureStorage.find_signature(
+        Moxinet.FakeRouter.FakeMock,
+        self(),
+        :get,
+        path
+      )
   end
 end

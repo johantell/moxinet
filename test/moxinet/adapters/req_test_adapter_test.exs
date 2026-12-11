@@ -87,7 +87,7 @@ defmodule Moxinet.Adapters.ReqTestAdapterTest do
   end
 
   test "raises a moxinet error when the `x-moxinet-ref` is invalid" do
-    {header_name, _header_value} = Moxinet.build_mock_header()
+    {header_name, header_value} = Moxinet.build_mock_header()
 
     Mock.expect(:get, "/mocked_path", fn _ -> %Moxinet.Response{status: 200} end)
 
@@ -98,10 +98,16 @@ defmodule Moxinet.Adapters.ReqTestAdapterTest do
         method: :get,
         retry: false
       )
-      |> Req.Request.put_header(header_name, "invalid")
 
     assert_raise Moxinet.InvalidReferenceError, fn ->
-      Req.Request.run_request(request)
+      request
+      |> Req.Request.put_header(header_name, "invalid")
+      |> Req.Request.run_request()
     end
+
+    assert {_request, %Req.Response{status: 200}} =
+             request
+             |> Req.Request.put_header(header_name, header_value)
+             |> Req.Request.run_request()
   end
 end
